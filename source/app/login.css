@@ -78,7 +78,7 @@
   @keyframes skLoginEntry{from{transform:translateY(4px)}to{transform:none}}
 }
 
-/* La línea pasa por el centro del ícono. La mascota se apoya en ella. */
+/* La línea pasa por el centro del ícono. */
 .skLoginHero{
   container-type:inline-size;
   position:relative;
@@ -98,17 +98,6 @@
     repeating-radial-gradient(ellipse 128px 78px at -17% 0%,transparent 0 8px,#89cdec22 8.5px 9px,transparent 9.5px 11px) left top/28% 100% no-repeat,
     repeating-radial-gradient(ellipse 97px 100px at 122% 137%,transparent 0 9px,#89cdec22 9.5px 10px,transparent 10.5px 12px) right top/28% 100% no-repeat,
     radial-gradient(ellipse at 50% 105%,#205477,#11354d 56%,#0a253a);
-}
-.skLoginHero::after{
-  content:"";
-  position:absolute;
-  bottom:calc(var(--icon-size) / 2 + 1.5px);
-  right:calc(25% - var(--icon-size) * .605);
-  width:calc(var(--icon-size) * .71);
-  aspect-ratio:1;
-  transform:translateY(11%);
-  background:url("./branding/armadillo-inicio.webp") center/contain no-repeat;
-  pointer-events:none;
 }
 .skLoginCard .skLoginHero h1{
   font:800 clamp(22px,8cqw,36px)/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;

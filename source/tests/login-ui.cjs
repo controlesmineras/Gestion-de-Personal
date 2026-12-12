@@ -137,11 +137,12 @@ async function checkAdminShortcut(browser) {
    return {above:title.bottom<logo.top,big:logo.width>90,mascot:getComputedStyle(hero,'::after').backgroundImage,partner:getComputedStyle(card,'::after').backgroundImage};
   });
   assert(dimensions.above&&dimensions.big,'Título e ícono en Seguridad');
-  assert.match(dimensions.mascot,/armadillo-inicio/);
+  assert.equal(dimensions.mascot,'none');
   assert.match(dimensions.partner,/logo-e-security/);
   await page.screenshot({path:'test-results/login/seguridad-'+width+'.png',fullPage:true});
  }
  await page.getByRole('button',{name:'Logo de Gestión de Personal',exact:true}).click({clickCount:3});
+ assert.equal(await page.locator('.skLoginHero').evaluate(hero=>getComputedStyle(hero,'::after').backgroundImage),'none');
  await page.screenshot({path:'test-results/login/administrador.png',fullPage:true});
  await page.evaluate(()=>localStorage.clear());await page.reload();
  await page.getByRole('heading',{name:'SEGURIDAD',exact:true}).waitFor();
