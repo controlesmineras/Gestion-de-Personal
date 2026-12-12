@@ -13,6 +13,10 @@ fs.writeFileSync(path.join(root,'index.html'),shell);
 fs.cpSync(path.join(dist,'assets'),path.join(root,'assets'),{recursive:true});
 const js=script.match(/src="([^"]+)"/)[1],css=stylesheet.match(/href="([^"]+)"/)[1];
 let sw=fs.readFileSync(path.join(root,'source/public/sw.js'),'utf8');
+// Precargar también las imágenes que Vite nombra según su contenido.
+const loginArt=fs.readdirSync(path.join(dist,'assets')).filter(file=>file.endsWith('.webp')).sort().map(file=>'./assets/'+file);
+if(!['logo-sk','logo-e-security','armadillo-inicio'].every(asset=>loginArt.some(url=>url.startsWith('./assets/'+asset+'-'))))throw Error('Faltan imágenes del acceso');
+sw=sw.replace(/^const LOGIN_ART=.*;$/m,'const LOGIN_ART='+JSON.stringify(loginArt)+';');
 sw=sw.replace(/const CACHE='[^']+'/,"const CACHE='gestion-personal-shell-login-selector-"+path.basename(js)+"'");
 sw=sw.replace(/'\.\/assets\/[^']+\.js'/,JSON.stringify(js)).replace(/'\.\/assets\/[^']+\.css'/,JSON.stringify(css));
 // Also handles re-running after a previous build wrote double quotes.
