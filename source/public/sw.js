@@ -1,5 +1,6 @@
 const CACHE='gestion-personal-shell-login-selector-index-B9giLhQ1.js';
-const CORE=['./','./index.html',"./assets/index-B9giLhQ1.js","./assets/index-DM7-6Pw5.css",'./favicon.svg','./manifest.webmanifest','./install-app.js'];
+const LOGIN_ART=[];
+const CORE=[...LOGIN_ART,'./','./index.html',"./assets/index-B9giLhQ1.js","./assets/index-DM7-6Pw5.css",'./favicon.svg','./manifest.webmanifest','./install-app.js'];
 self.addEventListener('install',event=>event.waitUntil(
   caches.open(CACHE).then(cache=>cache.addAll(CORE.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())
 ));
