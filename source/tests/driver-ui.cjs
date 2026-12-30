@@ -1,3 +1,10 @@
+const sessionFor=admin=>Buffer.from(JSON.stringify({...(admin?{kind:'admin',username:'admin'}:{id:'driver'}),exp:Date.now()+3600000})).toString('base64')+'.synthetic';
+async function signIn(page,admin=false){
+ if(admin)await page.getByRole('button',{name:'Logo de Gestión de Personal',exact:true}).click({clickCount:3});
+ await page.getByLabel(admin?'Usuario':'Número de documento',{exact:true}).fill(admin?'admin':'12345');
+ await page.getByLabel('Contraseña',{exact:true}).fill('password-de-prueba');
+ await page.getByRole('button',{name:admin?'Entrar':'Ingresar',exact:true}).click();
+}
 const {chromium}=require('playwright'),assert=require('node:assert/strict');
 const receiptText='Recibí tu reporte de alimentos y ya está listo para que lo consulten.';
 const mealReceipt=page=>page.getByRole('dialog',{name:receiptText,exact:true});
@@ -22,7 +29,7 @@ async function checkAdminMeals(browser){
  const today='2026-11-22',date='2026-11-23',past='2026-11-21';
  const meals=['breakfast','lunch','dinner'];
  const people=meals.map((meal,i)=>({id:'person-'+i,name:'Funcionario de prueba '+i,document:'1000'+i,role:'Vigilante',company:'SK',status:'Disponible',serviceGroup:'Personal'}));
- await context.addInitScript(()=>{localStorage.setItem('gestion-personal-v1-access','test-admin');localStorage.setItem('gestion-personal-login-mode-v1','admin')});
+
  const reports=people.map((person,i)=>({
   personId:person.id,date,
   breakfast:i===0,breakfastLocation:i===0?'Casa':'',
@@ -30,8 +37,8 @@ async function checkAdminMeals(browser){
   dinner:true,dinnerLocation:'Casa',
  }));
  reports.push({...reports[0],date:today,lunch:false,dinner:false},{...reports[2],date:past});
- await context.route('**/api/**',route=>route.fulfill({json:{people,events:[],discipline:[],meals:reports}}));
- await page.goto(process.env.LOGIN_TEST_URL||'http://127.0.0.1:4173');
+ await context.route('**/api/**',route=>route.fulfill({json:route.request().url().endsWith('/admin-auth')?{token:sessionFor(true)}:{people,events:[],discipline:[],meals:reports}}));
+ await page.goto(process.env.LOGIN_TEST_URL||'http://127.0.0.1:4173');await signIn(page,true);
  const shortcut=page.getByRole('button',{name:'ALIMENTOS',exact:true});
  const home=page.getByRole('button',{name:'INICIO',exact:true});
  const todayButton=page.getByRole('button',{name:'HOY',exact:true});
@@ -122,21 +129,21 @@ async function checkMealRecovery(browser){
   const base={action:'meals',breakfast:true,breakfastLocation:'Mina',lunch:false,lunchLocation:'',dinner:false,dinnerLocation:''};
   const current={id:'valid',input:{...base,date:tomorrow}},expired={id:'expired',input:{...base,date:old}};
   await context.addInitScript(({key,current,expired})=>{
-   if(!localStorage.getItem('qa-seeded')){localStorage.setItem('qa-seeded','1');localStorage.setItem('gestion-personal-self-session','synthetic');localStorage.setItem(key,JSON.stringify([expired,current]));}
+   if(!localStorage.getItem('qa-seeded')){localStorage.setItem('qa-seeded','1');localStorage.setItem(key,JSON.stringify([expired,current]));}
   },{key,current,expired});
   let fail=true,saved=null;
   const submitted=[];
   await context.route('**/api/self',async route=>{
    const req=route.request();
    if(req.method()==='POST'){
-    const op=req.postDataJSON();submitted.push(op.date);
+    const op=req.postDataJSON();if(op.action==='login')return route.fulfill({json:{token:sessionFor(false)}});submitted.push(op.date);
     if(fail){await route.fulfill({status:503,json:{error:'Servicio temporalmente no disponible'}});return;}
     assert.equal(op.date,tomorrow);saved=op;
     await route.fulfill({json:{ok:true}});return;
    }
    await route.fulfill({json:{person:{id:'synthetic',name:'Prueba',role:'Conductor',company:'SK',status:'Disponible',document:'12345'},events:[],activities:[],date:tomorrow,meal:saved}});
   });
-  await page.goto(process.env.LOGIN_TEST_URL||'http://127.0.0.1:4173');
+  await page.goto(process.env.LOGIN_TEST_URL||'http://127.0.0.1:4173');await signIn(page);
   const retry=page.getByRole('button',{name:'Sincronizar pendientes'});
   await retry.waitFor();
   await page.getByRole('alert').filter({hasText:'Servicio temporalmente'}).waitFor();
@@ -147,11 +154,11 @@ async function checkMealRecovery(browser){
   assert.equal(await mealReceipt(page).count(),0);
   fail=false;await retry.click();
   await mealReceipt(page).waitFor();
-  await page.reload();
+  await page.reload();await signIn(page);
   await acknowledgeMeal(page);
   assert.equal(await retry.count(),0);
   assert.equal(saved.breakfastLocation,'Mina');assert(submitted.every(d=>d===tomorrow));
-  await page.reload();await history.waitFor();
+  await page.reload();await signIn(page);await history.waitFor();
   await page.getByText(/Ya hiciste un reporte de alimentos/).waitFor();
   assert.equal(await mealReceipt(page).count(),0);
   const remaining=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
@@ -166,11 +173,12 @@ const driver={id:'driver-one',name:'Conductor Prueba',document:'12345',role:'Con
 const cook={id:'cook-one',name:'Cocina Prueba',document:'54321',role:'Preparación de alimentos',company:'SK',status:'Disponible',serviceGroup:'Alimentos'};
 let saved;
 await context.route('**/api/**',async route=>{const req=route.request(),url=req.url();let body;
-if(url.endsWith('/self')){if(req.method()==='POST'){saved=req.postDataJSON();body={ok:true};}else body={person:driver,events:[],date:new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Bogota'}).format(new Date(Date.now()+86400000)),meal:saved,activities:[]};}
+if(url.endsWith('/admin-auth'))return route.fulfill({json:{token:sessionFor(true)}});
+if(url.endsWith('/self')){if(req.method()==='POST'){if(req.postDataJSON().action==='login')return route.fulfill({json:{token:sessionFor(false)}});saved=req.postDataJSON();body={ok:true};}else body={person:driver,events:[],date:new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Bogota'}).format(new Date(Date.now()+86400000)),meal:saved,activities:[]};}
 else body={people:[driver,cook],events:[],meals:[],discipline:[]};
 await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});});
-await page.addInitScript(()=>localStorage.setItem('gestion-personal-self-session','test-driver-token'));
-await page.goto(process.env.LOGIN_TEST_URL||'http://127.0.0.1:4173');await page.getByRole('heading',{name:'Alimentos de mañana'}).waitFor();assert.equal(await page.getByRole('button',{name:'MIS NOVEDADES',exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'Mis actividades y labores'}).count(),0);assert.equal(await page.getByRole('button',{name:'Conductor Prueba · 12345'}).count(),0);
+
+await page.goto(process.env.LOGIN_TEST_URL||'http://127.0.0.1:4173');await signIn(page);await page.getByRole('heading',{name:'Alimentos de mañana'}).waitFor();assert.equal(await page.getByRole('button',{name:'MIS NOVEDADES',exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'Mis actividades y labores'}).count(),0);assert.equal(await page.getByRole('button',{name:'Conductor Prueba · 12345'}).count(),0);
 const breakfast=page.getByRole('checkbox',{name:'Desayuno',exact:true});
 const breakfastDestinations=page.getByRole('group',{name:'Destino · Desayuno',exact:true});
 assert.equal(await page.getByRole('radio').count(),6);
@@ -200,7 +208,7 @@ assert.equal(await page.locator('.meal-report-card form').evaluate(form=>form.ch
 await breakfastDestinations.getByRole('radio',{name:'Casa',exact:true}).check();await page.getByRole('button',{name:'Guardar alimentos',exact:true}).click();await acknowledgeMeal(page);assert.equal(saved.action,'meals');assert.equal(saved.breakfast,true);assert.equal(saved.breakfastLocation,'Casa');assert.equal(saved.personId,undefined);
 await page.getByRole('button',{name:'Continuar',exact:true}).waitFor();
 assert.equal(await page.locator('.meal-report-card form').count(),0);
-await page.reload();
+await page.reload();await signIn(page);
 await page.getByText('Ya hiciste un reporte de alimentos para esta fecha. ¿Deseas actualizarlo?',{exact:true}).waitFor();
 await page.getByRole('button',{name:'Continuar',exact:true}).click();
 assert.equal(await page.getByRole('checkbox',{name:'Desayuno',exact:true}).isChecked(),true);
@@ -220,6 +228,6 @@ await context.setOffline(false);
 await acknowledgeMeal(page);
 assert.equal(await page.getByRole('button',{name:'Sincronizar pendientes'}).count(),0);
 assert.equal(saved.breakfastLocation,'Mina');
-await page.evaluate(()=>{localStorage.removeItem('gestion-personal-self-session');localStorage.setItem('gestion-personal-v1-access','test-admin');localStorage.setItem('gestion-personal-login-mode-v1','admin')});await page.reload();await page.getByRole('button',{name:'GESTIONAR PERSONAL',exact:true}).click();await page.getByRole('button',{name:'Opciones de gestión'}).click();await page.getByRole('menuitemradio',{name:'Cocina',exact:true}).click();await page.getByRole('heading',{name:'Conductor',exact:true}).waitFor();assert.equal(await page.locator('tbody tr').filter({hasText:'Conductor Prueba'}).count(),0);await page.getByRole('button',{name:'Administrar acceso a alimentos'}).click();await page.getByText('ALIMENTOS · CONDUCTOR',{exact:true}).waitFor();assert.equal(await page.locator('legend').filter({hasText:'ADMINISTRADOR'}).count(),0);assert.deepEqual(errors,[]);
+await page.reload();await signIn(page,true);await page.getByRole('button',{name:'GESTIONAR PERSONAL',exact:true}).click();await page.getByRole('button',{name:'Opciones de gestión'}).click();await page.getByRole('menuitemradio',{name:'Cocina',exact:true}).click();await page.getByRole('heading',{name:'Conductor',exact:true}).waitFor();assert.equal(await page.locator('tbody tr').filter({hasText:'Conductor Prueba'}).count(),0);await page.getByRole('button',{name:'Administrar acceso a alimentos'}).click();await page.getByText('ALIMENTOS · CONDUCTOR',{exact:true}).waitFor();assert.equal(await page.locator('legend').filter({hasText:'ADMINISTRADOR'}).count(),0);assert.deepEqual(errors,[]);
 await page.setViewportSize({width:390,height:844});assert.equal(await page.getByRole('dialog').isVisible(),true);await checkMealRecovery(browser);await checkAdminMeals(browser);await browser.close();console.log('PASS conductor: own meals save, no novelties/activities/profile, final separate card and food-only invitation on desktop/mobile');
 })().catch(e=>{console.error(e);process.exit(1)});

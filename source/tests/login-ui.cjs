@@ -12,6 +12,11 @@ async function checkAdminShortcut(browser) {
  await context.route('**/api/**',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname;
   requests.push({path,method:request.method(),authorization:request.headers().authorization});
+  if(path==='/api/self'&&request.method()==='POST'&&request.postDataJSON().action==='login'){
+   const {document}=request.postDataJSON();
+   const other=Buffer.from(JSON.stringify({id:'other',exp:Date.now()+3600000})).toString('base64')+'.other';
+   return route.fulfill({json:{token:document===person.document?token:other}});
+  }
   if(path==='/api/admin-auth'){
    const {username,password}=request.postDataJSON();
    return route.fulfill(username==='admin'&&password==='password-correcta'?{json:{token:rootToken,username}}:{status:401,json:{error:'Credenciales incorrectas.'}});
@@ -21,16 +26,20 @@ async function checkAdminShortcut(browser) {
    : {people:[person],events:[],discipline:[],meals:[]};
   await route.fulfill({json:body});
  });
- await context.addInitScript(session=>{if(!localStorage.getItem('gestion-personal-self-session'))localStorage.setItem('gestion-personal-self-session',session)},token);
- await page.goto(URL_BASE);
+ async function enterPersonal(document=person.document){
+  await page.getByLabel('Número de documento').fill(document);
+  await page.getByLabel('Contraseña',{exact:true}).fill('password-correcta');
+  await page.getByRole('button',{name:'Ingresar',exact:true}).click();
+ }
+ await page.goto(URL_BASE);await enterPersonal();
  const logo=page.getByRole('button',{name:'Ir a Administración',exact:true});
  const homeAdmin=page.getByRole('main').getByRole('button',{name:'Entrar a Administración',exact:true});
  await homeAdmin.tap();
  await page.getByRole('button',{name:'GESTIONAR PERSONAL',exact:true}).waitFor();
  await page.waitForFunction(()=>localStorage.getItem('gestion-personal-v1-cache')!==null);
  assert(requests.some(r=>r.path==='/api/data'&&r.authorization==='Bearer '+token));
- assert(requests.every(r=>r.method==='GET'));
- await page.reload();
+ assert(requests.filter(r=>r.method==='POST').length===1);
+ await page.reload();await enterPersonal();await homeAdmin.tap();
  await page.getByRole('button',{name:'Ir a Seguridad',exact:true}).click();
  await homeAdmin.waitFor();
  await logo.tap();
@@ -38,7 +47,7 @@ async function checkAdminShortcut(browser) {
  await page.getByRole('button',{name:'Ir a Seguridad',exact:true}).click();
  await homeAdmin.waitFor();
  accessRole='Laboral';
- await page.reload();
+ await page.reload();await enterPersonal();
  await page.getByRole('heading',{name:'Alimentos de mañana',exact:true}).waitFor();
  await homeAdmin.waitFor();
  assert.equal(await logo.count(),0);
@@ -60,19 +69,17 @@ async function checkAdminShortcut(browser) {
  await page.getByLabel('Contraseña',{exact:true}).fill('password-correcta');
  await page.getByRole('button',{name:'Entrar',exact:true}).tap();
  await manage.waitFor();
- assert.equal(await page.evaluate(()=>localStorage.getItem('gestion-personal-self-session')),token);
+ const stored=await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]));
+ for(const value of [token,rootToken,'password-correcta'])assert(!stored.includes(value));
  await back.tap();
- await page.reload();
  await homeAdmin.tap();
  await manage.waitFor();
  assert.equal(requests.filter(r=>r.path==='/api/admin-auth').length,2);
  assert(requests.some(r=>r.path==='/api/data'&&r.authorization==='Bearer '+rootToken));
  await back.tap();
  await homeAdmin.waitFor();
- // A different employee session on the same device cannot reuse the previous pairing.
- const other=Buffer.from(JSON.stringify({id:'other',exp:Date.now()+3600000})).toString('base64')+'.other';
- await page.evaluate(session=>localStorage.setItem('gestion-personal-self-session',session),other);
- await page.reload();
+ // A reload drops the bearer and cannot reopen a previous employee/admin pair.
+ await page.reload();await enterPersonal('54321');
  await homeAdmin.tap();
  await page.getByLabel('Contraseña',{exact:true}).waitFor();
  assert.equal(await manage.count(),0);

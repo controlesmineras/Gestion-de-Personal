@@ -1,4 +1,4 @@
-import {createDeviceAccess} from './device-access';
+import {createDeviceAccess,liveSessions} from './device-access';
 
 export const SESSION_EXPIRED_MESSAGE = 'Tu sesión venció o dejó de ser válida. Vuelve a ingresar con conexión para enviar tus reportes. Los pendientes se conservan en este dispositivo.';
 export const SESSION_KEYS = ['gestion-personal-self-session', 'gestion-personal-v1-access'];
@@ -13,18 +13,18 @@ export function sessionDeadline(token:string):number|null {
 }
 export function sessionExpired(token:string,now=Date.now()) {
   const deadline=sessionDeadline(token);
-  return !token||(deadline!==null&&deadline<=now);
+  return !token||deadline===null||deadline<=now;
 }
 export function expireSession(token:string) {
   if(!token)return;
+  // Revoke the cached envelope before releasing its in-memory key.
+  for(const scope of ['gestion-personal-self','gestion-personal-admin'])createDeviceAccess(scope).revokeToken(token);
   let matched=false;
-  for(const key of SESSION_KEYS)if(localStorage.getItem(key)===token){
-    localStorage.removeItem(key);
+  for(const key of SESSION_KEYS)if(liveSessions.getItem(key)===token){
+    liveSessions.removeItem(key);
     sessionStorage.setItem(key+':notice',SESSION_EXPIRED_MESSAGE);
     matched=true;
   }
-  // A rejected token must not be reopened from the password cache while offline.
-  for(const scope of ['gestion-personal-self','gestion-personal-admin'])createDeviceAccess(scope).revokeToken(token);
   if(matched)window.dispatchEvent(new CustomEvent(REJECTED,{detail:{token}}));
 }
 export function requireSession(token:string) {

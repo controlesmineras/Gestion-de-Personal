@@ -17,8 +17,25 @@ function destination(row:KitchenRow,key:MealKey){
  return isMealLocation(value)?value:'Sin destino';
 }
 export function KitchenPortal({token,onLogout}:{token:string;onLogout:()=>void}){return <div className="app"><header className="top"><div className="brand"><ShieldCheck/><div><h1>GESTIÓN DE PERSONAL</h1><span>COCINA</span></div></div><button className="secondary" onClick={onLogout}><LogOut size={16}/>Salir</button></header><main><KitchenPanel token={token}/></main></div>}
+// Never append a bearer token to a persistent cache or queue key.
+function kitchenIdentity(token:string){
+ const self=createDeviceAccess('gestion-personal-self').byToken(token);
+ const admin=createDeviceAccess('gestion-personal-admin').byToken(token);
+ const owner=self?.document||self?.info?.person?.document||admin?.username;
+ if(owner)return owner;
+ try{
+  const claims=JSON.parse(atob(token.split('.')[0]));
+  if(typeof claims.id==='string'&&claims.id)return 'id-'+claims.id;
+  if(claims.kind==='admin'&&claims.username==='admin')return 'admin';
+ }catch{}
+ return '';
+}
 export default function KitchenPanel({token}:{token:string}){
- const identity=createDeviceAccess('gestion-personal-self').byToken(token)?.document||createDeviceAccess('gestion-personal-self').byToken(token)?.info?.person?.document||createDeviceAccess('gestion-personal-admin').byToken(token)?.username||token;
+ const identity=kitchenIdentity(token);
+ if(!identity)return <p role="alert">Inicia sesión de nuevo para consultar Cocina. Los registros pendientes se conservan.</p>;
+ return <KitchenAccount token={token} identity={identity} key={identity}/>;
+}
+function KitchenAccount({token,identity}:{token:string;identity:string}){
  const pendingKey='gestion-personal-kitchen-pending:'+identity;
  const readPending=():any[]=>{try{return JSON.parse(localStorage.getItem(pendingKey)||'[]')}catch{return []}};
  const cachedKey=(day:string)=>'gestion-personal-kitchen-cache:'+identity+':'+day;

@@ -1,9 +1,10 @@
 'use client';
+import {liveSessions} from '@/lib/device-access';
 import {useState} from 'react';
 import {toast} from 'sonner';
 import {type Attachment,MAX_DOCUMENT_BYTES,safeDocumentUrl} from '@/lib/documents';
 const API='https://gestion-de-personal.nelsoncaste86.chatgpt.site/api/documents';
-function token(){return localStorage.getItem('gestion-personal-v1-access')||localStorage.getItem('gestion-personal-self-session')||'';}
+function token(){return liveSessions.getItem('gestion-personal-v1-access')||liveSessions.getItem('gestion-personal-self-session')||'';}
 export function TwoSidedLinks({front='',back='',onChange}:{front?:string;back?:string;onChange:(side:'frontUrl'|'backUrl',value:string)=>void}){return <div className="record-form wide document-links">{[['frontUrl','Enlace · Frente',front],['backUrl','Enlace · Reverso',back]].map(([side,label,value])=><label key={side}>{label}<input type="url" maxLength={2048} placeholder="https://…" value={value} onChange={e=>onChange(side as 'frontUrl'|'backUrl',e.target.value)}/></label>)}</div>;}
 export function DocumentLinks({front,back}:{front?:string;back?:string}){return <div className="document-actions">{[[front,'Ver frente'],[back,'Ver reverso']].map(([url,label])=>{try{return url?<a key={label} href={safeDocumentUrl(url)} target="_blank" rel="noopener noreferrer">{label}</a>:null}catch{return null}})}</div>;}
 export function AttachmentList({value=[],personId,accessToken}:{value?:Attachment[];personId:string;accessToken?:string}){

@@ -7,7 +7,7 @@ import {checkAppUpdate,preventUpdateWhile} from '@/lib/app-update';
 import DigitDate from './digit-date';
 import SpecialPermissionFields from './special-permission-fields';
 import {AbsenceDates,AbsenceReturn} from './absence-return';
-import {createDeviceAccess} from '@/lib/device-access';
+import {createDeviceAccess,liveSessions} from '@/lib/device-access';
 const localSelfAccess=createDeviceAccess('gestion-personal-self');
 import{useEffect,useState,useRef}from'react';import{ShieldCheck,LogOut,CalendarDays,Utensils}from'lucide-react';import{bogotaDate,addDays,validDate,mealBlocked,type PersonnelEvent}from'@/lib/personnel';
 import {MEAL_OPTIONS,MEAL_LOCATIONS,isMealLocation,mealLocationKey,type MealLocation} from '@/lib/meals';
@@ -91,7 +91,7 @@ export default function Employee({onAdmin,onOpenAdmin,onSignOut,invitation='',in
 
 
  function signOut(){
-  localStorage.removeItem(KEY);
+  liveSessions.removeItem(KEY);
   onSignOut();
   setToken('');setInfo(null);setMessage('');setError('');
   setStart('');setEnd('');setReason('');setAuthorizedBy('');restoredDraft.current='';
@@ -124,7 +124,7 @@ export default function Employee({onAdmin,onOpenAdmin,onSignOut,invitation='',in
  async function load(session=token,force=false):Promise<Set<string>>{
   const existing=syncing.current.get(session);
   if(existing)return existing;
-  const active=()=>!!session&&localStorage.getItem(KEY)===session;
+  const active=()=>!!session&&liveSessions.getItem(KEY)===session;
   async function run(){
    const confirmed=new Set<string>();
    if(!active())return confirmed;
@@ -139,7 +139,8 @@ export default function Employee({onAdmin,onOpenAdmin,onSignOut,invitation='',in
     const present=(value:any)=>{
      if(!active())return;
      if(!value.person.document&&owner)value.person.document=owner;
-     localSelfAccess.refresh(session,{token:session,info:value,document:owner});
+     void localSelfAccess.refresh(session,{token:session,info:value,document:owner})
+       .catch(()=>{if(active())setError('No se pudo actualizar la copia sin conexión. Revisa el espacio disponible.');});
      setInfo(applyPending(value));
     };
     setError('');
@@ -166,7 +167,7 @@ export default function Employee({onAdmin,onOpenAdmin,onSignOut,invitation='',in
     if(confirmed.size)present(await request(undefined,session));
     else present(snapshot);
    }catch(e){
-    if((e as any).status===401&&(!localStorage.getItem(KEY)||localStorage.getItem(KEY)===session)){closeExpired();return confirmed;}
+    if((e as any).status===401&&(!liveSessions.getItem(KEY)||liveSessions.getItem(KEY)===session)){closeExpired();return confirmed;}
     if(active()){
      setError('No se completó la sincronización. '+(e as Error).message);
     }
@@ -182,11 +183,11 @@ export default function Employee({onAdmin,onOpenAdmin,onSignOut,invitation='',in
   try{
    const confirmed=await load(token,true);
    const count=otherReports.filter(report=>confirmed.has(report.id)).length;
-   if(count&&localStorage.getItem(KEY)===token)setMessage('Reportes sincronizados: '+count+'.');
+   if(count&&liveSessions.getItem(KEY)===token)setMessage('Reportes sincronizados: '+count+'.');
   }
   finally{setRetrying(false);}
  }
- useEffect(()=>{const link=invitation||new URLSearchParams(location.hash.slice(1)).get('activate')||'';if(link){setActivation(link);setToken('');setInfo(null);setCode('');setConfirm('');return;}const notice=takeSessionNotice(KEY);if(notice)setError(notice);const saved=initialSession||localStorage.getItem(KEY)||'';if(saved){localStorage.setItem(KEY,saved);setToken(saved);void load(saved);}},[invitation,initialSession]);
+ useEffect(()=>{const link=invitation||new URLSearchParams(location.hash.slice(1)).get('activate')||'';if(link){setActivation(link);setToken('');setInfo(null);setCode('');setConfirm('');return;}const notice=takeSessionNotice(KEY);if(notice)setError(notice);const saved=initialSession||liveSessions.getItem(KEY)||'';if(saved){liveSessions.setItem(KEY,saved);setToken(saved);void load(saved);}},[invitation,initialSession]);
  useEffect(()=>{if(!token)return;const resume=()=>{if(window.document.visibilityState!=='hidden')void load(token);};for(const name of ['online','focus','pageshow'])window.addEventListener(name,resume);window.document.addEventListener('visibilitychange',resume);const t=setInterval(()=>{clockTick(n=>n+1);void load(token);},60000);return()=>{clearInterval(t);for(const name of ['online','focus','pageshow'])window.removeEventListener(name,resume);window.document.removeEventListener('visibilitychange',resume)}},[token]);
  async function login(e:React.FormEvent){
   e.preventDefault();setError('');
@@ -194,24 +195,18 @@ export default function Employee({onAdmin,onOpenAdmin,onSignOut,invitation='',in
   setBusy(true);
   try{
    const password=code;
-   let next:any,session:string;
-   // When connected, validate centrally before showing the reporting form.
-   if(navigator.onLine){
+   const result=await localSelfAccess.authenticate(document,password,async()=>{
     const j=await request({action:activation?'activate':'login',document,password,invitation:activation},'');
     const snapshot=await request(undefined,j.token);
-    session=j.token;next={...snapshot,person:{...snapshot.person,document}};
-    await localSelfAccess.remember(document,password,{token:session,info:next,document});
-   }else{
-    const cached=activation?null:await localSelfAccess.verify(document,password);
-    if(!cached)throw Error('El primer acceso de esta cuenta requiere conexión, o la contraseña no coincide.');
-    requireSession(cached.token);
-    session=cached.token;next=cached.info;
-   }
-   localStorage.setItem(KEY,session);takeSessionNotice(KEY);
+    return {token:j.token,info:{...snapshot,person:{...snapshot.person,document}},document};
+   },!!activation);
+   const {token:session,info:next}=result;
+   requireSession(session);
+   liveSessions.setItem(KEY,session);takeSessionNotice(KEY);
    setToken(session);setCode('');setConfirm('');setActivation('');
    setInfo(applyPending(next));
    await load(session);
-  }catch(e){if((e as any).central&&[401,403].includes((e as any).status))localSelfAccess.remove(document);setError((e as Error).message)}finally{setBusy(false)}
+  }catch(e){setCode('');setConfirm('');setError((e as Error).message)}finally{setBusy(false)}
  }
  async function save(input:any,withoutMeals=false){
   if(savingRecord.current||busy)return;
@@ -255,7 +250,7 @@ export default function Employee({onAdmin,onOpenAdmin,onSignOut,invitation='',in
    if(navigator.onLine){
     const earlier=await syncing.current.get(token);
     const confirmed=earlier?.has(operationId)||(await load(token)).has(operationId);
-    if(confirmed&&!isMeal&&localStorage.getItem(KEY)===token)setMessage('Reporte sincronizado.');
+    if(confirmed&&!isMeal&&liveSessions.getItem(KEY)===token)setMessage('Reporte sincronizado.');
    }
   }catch(e){setError((e as Error).message);}
   finally{savingRecord.current=false;setBusy(false);}
