@@ -19,3 +19,9 @@ export const mealAttendance=sqliteTable('meal_attendance',{id:text('id').primary
 
 export const activities=sqliteTable('activities',{serviceGroup:text('service_group').notNull().default(''),id:text('id').primaryKey(),name:text('name').notNull(),start:text('start').notNull(),end:text('end').notNull(),coordinatorId:text('coordinator_id').notNull().references(()=>people.id),revision:text('revision').notNull(),updatedAt:text('updated_at').notNull()});
 export const activityParticipants=sqliteTable('activity_participants',{id:text('id').primaryKey(),activityId:text('activity_id').notNull().references(()=>activities.id),personId:text('person_id').notNull().references(()=>people.id),function:text('function').notNull().default('')},t=>[uniqueIndex('idx_activity_person').on(t.activityId,t.personId),index('idx_activity_participant').on(t.personId)]);
+
+export const jobTitleOptions = sqliteTable('job_title_options', {
+  nameKey: text('name_key').primaryKey(),
+  name: text('name').notNull(),
+  active: integer('active', {mode: 'boolean'}).notNull(),
+});

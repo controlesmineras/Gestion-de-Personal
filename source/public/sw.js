@@ -1,6 +1,6 @@
-const CACHE='gestion-personal-shell-login-selector-index-CyNpTkQF.js';
+const CACHE='gestion-personal-shell-login-selector-index-CHIqigy5.js';
 const LOGIN_ART=["./assets/logo-e-security-vIS2yyJM.webp","./assets/logo-sk-Mfz1I3xC.webp"];
-const CORE=[...LOGIN_ART,'./','./index.html',"./assets/index-CyNpTkQF.js","./assets/index-BfhBNZJv.css",'./favicon.svg','./manifest.webmanifest','./install-app.js'];
+const CORE=[...LOGIN_ART,'./','./index.html',"./assets/index-CHIqigy5.js","./assets/index-BkVMzaMo.css",'./favicon.svg','./manifest.webmanifest','./install-app.js'];
 self.addEventListener('install',event=>event.waitUntil(
   caches.open(CACHE).then(cache=>cache.addAll(CORE.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting())
 ));

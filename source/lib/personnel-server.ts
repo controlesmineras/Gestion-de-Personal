@@ -12,7 +12,28 @@ export const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.su
 export function same(a:string,b:string){if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0}
 export function originAllowed(req:Request){const origin=req.headers.get('Origin');return !origin||origin===cors['Access-Control-Allow-Origin']||origin===new URL(req.url).origin}
 export async function passwordHash(password:string,salt:string){const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(salt),iterations:100000},key,256);return Array.from(new Uint8Array(bits),x=>x.toString(16).padStart(2,'0')).join('')}
-export async function admin(req:Request){if(!originAllowed(req))return false;const token=req.headers.get('Authorization')?.replace(/^Bearer /,'')||'';if(!token)return false;const configured=await db().prepare('SELECT username,version FROM admin_credentials WHERE username=?').bind('admin').first<any>();if(!configured){const expected=(env as any).GP_ACCESS_HASH;if(!!expected&&same(await hash(token),expected))return true;const person=await employee(req);return person?.accessRole==='Administrador'}try{const parts=token.split('.');if(parts.length!==2||!same(await signature(parts[0]),parts[1]))return false;const payload=JSON.parse(atob(parts[0]));if(payload.kind==='admin')return payload.username==='admin'&&payload.version===configured.version&&payload.exp>Date.now();const person=await employee(req);return person?.accessRole==='Administrador'}catch{return false}}
+export async function adminLevel(req:Request):Promise<'master'|'delegated'|'legacy'|null>{
+  if(!originAllowed(req))return null;
+  const token=req.headers.get('Authorization')?.replace(/^Bearer /,'')||'';
+  if(!token)return null;
+  const configured=await db().prepare('SELECT username,version FROM admin_credentials WHERE username=?').bind('admin').first<any>();
+  if(!configured){
+    const expected=(env as any).GP_ACCESS_HASH;
+    if(expected&&same(await hash(token),expected))return 'legacy';
+  }else{
+    try{
+      const parts=token.split('.');
+      if(parts.length!==2||!same(await signature(parts[0]),parts[1]))return null;
+      const payload=JSON.parse(atob(parts[0]));
+      if(payload.kind==='admin'){
+        return payload.username==='admin'&&payload.version===configured.version&&payload.exp>Date.now()?'master':null;
+      }
+    }catch{return null;}
+  }
+  const person=await employee(req);
+  return person?.accessRole==='Administrador'?'delegated':null;
+}
+export async function admin(req:Request){return Boolean(await adminLevel(req));}
 export async function adminSession(version:string){const payload=btoa(JSON.stringify({kind:'admin',username:'admin',version,exp:Date.now()+86400000}));return payload+'.'+await signature(payload)}
 export async function setupAllowed(token:string){return !!(env as any).GP_ADMIN_SETUP_HASH&&same(await hash(token),(env as any).GP_ADMIN_SETUP_HASH)}
 
